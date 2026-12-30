@@ -236,7 +236,7 @@ async function api(req, res, p, q) {
   if (M('POST', '/api/seller/document')) { need(); const s = u.seller; if (!s || !['document', 'rejected', 'review'].includes(s.status)) throw E(400, 'Check your company first.'); if (limited('doc' + u.email, 8, 864e5)) throw E(429, 'Too many uploads today. Try again tomorrow.');
     const b = await json(req, 22e6), buf = Buffer.from(String(b.file || ''), 'base64'), k = V.kind(buf); if (!k) throw E(400, 'Please upload a PDF, JPG, PNG or WebP file.'); if (buf.length > 12e6) throw E(413, 'The file is too big (12 MB at most).');
     const img = String(b.image || ''); if (img && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(img)) throw E(400, 'bad page image');
-    const f = 'doc-' + rid(12) + '.' + k; fs.writeFileSync(path.join(FILES, f), buf); let fi = null; if (img && k === 'pdf') { fi = f + '.page.txt'; fs.writeFileSync(path.join(FILES, fi), img.slice(0, 8e6)); }
+    const f = 'doc-' + rid(12) + '.' + k; fs.writeFileSync(path.join(FILES, f), buf); let fi = null; if (img) { fi = f + '.page.txt'; fs.writeFileSync(path.join(FILES, fi), img.slice(0, 8e6)); }
     s.doc = { file: f, image: fi, kind: k, name: clean(b.name, 120) || 'document.' + k, size: buf.length, at: Date.now() }; s.status = 'checking'; s.submitted = Date.now(); save();
     await runCheck(u).catch(e => { s.status = 'review'; s.verify = { result: 'review', checks: [{ k: 'error', state: 'warn', text: 'The automatic check stopped part way, so a person will check it.' }], at: Date.now() }; save(); });
     return send(res, 200, { seller: pubSeller(u.seller) }); }

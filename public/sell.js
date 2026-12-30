@@ -50,6 +50,10 @@ async function pageImage(file) { // page 1 of a PDF as a picture, so the AI can 
   const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise, pg = await doc.getPage(1), v0 = pg.getViewport({ scale: 1 }), sc = Math.min(2.5, 1600 / v0.width), v = pg.getViewport({ scale: sc });
   const c = document.createElement('canvas'); c.width = v.width; c.height = v.height; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); await pg.render({ canvasContext: x, viewport: v, canvas: c }).promise; return c.toDataURL('image/jpeg', 0.88);
 }
+async function photoImage(file) { // a photo or scan as a JPEG of at most 1800px, so the AI can read it quickly
+  const b = await createImageBitmap(file), sc = Math.min(1, 1800 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.round(b.width * sc); c.height = Math.round(b.height * sc);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.88);
+}
 function onboardDoc(j) {
   const s = ME.seller, c = s.company;
   $('#view').innerHTML = `<div class="panel" style="max-width:720px;margin:0 auto">${steps(2)}${s.status === 'rejected' ? `<div class="co-card" style="border-left-color:var(--red)"><b class="bad-t">Your last document was not accepted.</b><p style="margin:6px 0 0">${esc(s.reason)}</p></div>` : ''}
@@ -63,7 +67,7 @@ function onboardDoc(j) {
   $('#drop').onclick = () => $('#df').click(); $('#drop').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#df').click(); } }; $('#df').onchange = () => take($('#df').files[0]);
   $('#drop').ondragover = e => { e.preventDefault(); $('#drop').classList.add('over'); }; $('#drop').ondragleave = () => $('#drop').classList.remove('over'); $('#drop').ondrop = e => { e.preventDefault(); $('#drop').classList.remove('over'); take(e.dataTransfer.files[0]); };
   $('#dgo').onclick = async () => { $('#dgo').disabled = true; $('#dgo').textContent = 'Checking your document… this takes up to a minute'; $('#derr').textContent = '';
-    try { let image = ''; if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) image = await pageImage(file).catch(() => '');
+    try { let image = ''; if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) image = await pageImage(file).catch(() => ''); else image = await photoImage(file).catch(() => '');
       const r = await api('seller/document', { body: { name: file.name, file: await fileB64(file), image } }); ME.seller = r.seller; header(); onboardStatus(true); }
     catch (e) { $('#derr').textContent = e.message; $('#dgo').disabled = false; $('#dgo').textContent = 'Check my document'; } };
 }
