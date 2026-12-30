@@ -1,0 +1,9 @@
+{
+  "name": "tradeyard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A UK marketplace where anyone can buy and only verified UK companies can sell. Flat shipping per seller.",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "pdfjs-dist": "6.2.108" }
+}
