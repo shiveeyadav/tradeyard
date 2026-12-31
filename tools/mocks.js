@@ -1,4 +1,5 @@
 // Fake Companies House, MiniMax, Stripe and Resend for tests: node tools/mocks.js PORT
+let lastVision = null;
 // POST /mock/vision with a JSON body sets what the fake AI answers next about a document.
 const http = require('http'), port = +process.argv[2] || 4701; const mails = [], sessions = {};
 let vision = { docType: 'certificate of incorporation', companyName: 'HARBOUR POTTERY LTD', companyNumber: '12345678', date: '3rd March 2019', text: '', aiGenerated: false, edited: false, genuine: true, confidence: 90, signs: [] }, visionCalls = 0;
@@ -13,7 +14,8 @@ http.createServer((req, res) => { let b = ''; req.on('data', c => b += c); req.o
   if (u === '/mails') return j(mails);
   if (u === '/mock/vision') { vision = { ...vision, ...JSON.parse(b) }; return j({ ok: true }); }
   if (u === '/mock/visioncalls') return j({ n: visionCalls });
-  if (u === '/chat/completions') { const x = JSON.parse(b), c = x.messages[0].content; visionCalls++; const img = Array.isArray(c) && c.find(p => p.type === 'image_url');
+  if (u === '/mock/lastvision') return j(lastVision);
+  if (u === '/chat/completions') { const x = JSON.parse(b), c = x.messages[0].content; visionCalls++; if (Array.isArray(c)) lastVision = { max_tokens: x.max_tokens, prompt: (c.find(p => p.type === 'text') || {}).text || '' }; const img = Array.isArray(c) && c.find(p => p.type === 'image_url');
     if (!img || !/^data:image\/(png|jpeg|webp);base64,/.test(img.image_url.url)) return j({ error: 'no image' }, 400);
     return j({ choices: [{ message: { content: '<think>looking</think>' + JSON.stringify(vision) } }] }); }
   // Companies House

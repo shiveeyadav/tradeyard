@@ -33,6 +33,8 @@ const doc = (f, image) => ({ name: f, file: fs.readFileSync(D + f).toString('bas
   await mock('/mock/vision', { companyNumber: '12345678', companyName: 'HARBOUR POTTERY LTD', date: '3rd March 2019', aiGenerated: false, edited: false, genuine: true, confidence: 92, signs: [] });
   const vc0 = (await mock('/mock/visioncalls')).n;
   r = await sa('/api/seller/document', { body: doc('good.pdf', IMG) });
+  { const lv = await mock('/mock/lastvision'), today = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/London' });
+    t('AI gets room to think and answer (8000 + 2500 tokens)', lv && lv.max_tokens === 10500, lv && lv.max_tokens); t("AI is told today's date", lv && lv.prompt.includes("Today's date is " + today), lv && lv.prompt.slice(-160)); }
   t('genuine certificate: verified automatically', r.j.seller.status === 'verified' && r.j.seller.verify.result === 'approved', r.j.seller);
   t('every check passed', r.j.seller.verify.checks.every(c => c.state === 'ok') && ['number', 'name', 'date', 'wording', 'ai-look', 'person', 'metadata'].every(k => r.j.seller.verify.checks.some(c => c.k === k)), r.j.seller.verify.checks);
   t('the AI looked at the page image', (await mock('/mock/visioncalls')).n === vc0 + 1);

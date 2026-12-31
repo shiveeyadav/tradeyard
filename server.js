@@ -98,9 +98,10 @@ function upsert(u, o, id) {
 }
 
 // ---------- AI (MiniMax, can read images) ----------
+// up to 4 minutes: with 10,500 tokens the model can think for a long time before it answers
 async function ai(messages, max = 1400) {
   if (!MM_KEY) throw E(503, 'AI is off');
-  const r = await fetch(MM_BASE + '/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + MM_KEY }, signal: AbortSignal.timeout(120000), body: JSON.stringify({ model: MM_MODEL, messages, max_tokens: max + 2500, temperature: 0.1 }) });
+  const r = await fetch(MM_BASE + '/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + MM_KEY }, signal: AbortSignal.timeout(240000), body: JSON.stringify({ model: MM_MODEL, messages, max_tokens: max + 2500, temperature: 0.1 }) });
   const j = await r.json().catch(() => ({})); const t = String(((j.choices || [])[0] || {}).message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').replace(/^[\s\S]*<\/think>/, '').trim();
   if (!r.ok || !t) { console.error('MiniMax', r.status, JSON.stringify(j).slice(0, 500)); throw E(502, 'AI busy'); } return t; }
 
