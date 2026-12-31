@@ -120,6 +120,22 @@ const doc = (f, image) => ({ name: f, file: fs.readFileSync(D + f).toString('bas
   r = await adm('/api/admin/sellers'); const po = r.j.payouts[0]; t('admin sees the payout', po && po.amount === 8050);
   await adm('/api/admin/payouts/' + po.id, { body: { action: 'paid' } }); r = await sa('/api/seller/hub'); t('paid out', r.j.balance.available === 0 && r.j.balance.paidOut === 8050, r.j.balance);
   r = await buyer(`/api/seller/orders/${oid}/dispatch`, { body: {} }); t('buyers cannot dispatch', r.s === 403);
+  // feedback: only after the parcel is sent; the shop shows the average
+  r = await buyer(`/api/orders/${oid}/feedback`, { body: { store: 'northline', stars: 5 } }); t('no feedback before the parcel is sent', r.s === 409 || r.s === 404, r.j);
+  const hslug = (await buyer('/api/orders/' + oid)).j.order.parcels.find(p => p.store === 'Harbour Pottery').slug;
+  r = await buyer(`/api/orders/${oid}/feedback`, { body: { store: hslug, stars: 9 } }); t('stars must be 1 to 5', r.s === 400);
+  r = await buyer(`/api/orders/${oid}/feedback`, { body: { store: hslug, stars: 4, text: 'Lovely mugs, well packed' } }); t('buyer rates the shop', r.s === 200 && r.j.rating.stars === 4 && r.j.rating.count === 1, r.j);
+  r = await buyer(`/api/orders/${oid}/feedback`, { body: { store: hslug, stars: 5, text: 'Even better' } }); t('feedback can be updated, not doubled', r.j.rating.stars === 5 && r.j.rating.count === 1, r.j);
+  r = await anon('/api/stores/' + hslug + '/feedback'); t('shop page lists feedback', r.j.feedback.length === 1 && r.j.feedback[0].text === 'Even better' && r.j.feedback[0].by === 'Sam', r.j);
+  r = await anon('/api/products/' + mug); t('product shows the shop rating', r.j.product.store.rating.stars === 5, r.j.product.store);
+  r = await sa(`/api/orders/${oid}/feedback`, { body: { store: hslug, stars: 1 } }); t('others cannot rate this order', r.s === 404);
+  // watchlist and price drops
+  r = await buyer('/api/watch', { body: { id: mug } }); t('watch an item', r.j.watching === true);
+  r = await buyer('/api/products/' + mug); t('product knows I watch it', r.j.watching === true && r.j.watchers === 1, r.j);
+  r = await buyer('/api/watch'); t('watchlist lists it', r.j.items.some(x => x.id === mug), r.j);
+  r = await sa('/api/seller/products/' + mug, { body: { price: 5 } }); mails = await mock('/mails'); t('watchers told about a price drop', mails.some(m => m.to === 'sam@buyer.uk' && /Price drop/.test(m.subject)), mails.slice(-2));
+  await sa('/api/seller/products/' + mug, { body: { price: 8.5 } }); r = await buyer('/api/watch', { body: { id: mug, on: false } }); r = await buyer('/api/watch'); t('unwatch', !r.j.items.some(x => x.id === mug));
+
   // admin suspends -> listings disappear
   await adm('/api/admin/sellers/' + encodeURIComponent('bob@northline.uk'), { body: { action: 'suspend', reason: 'test' } }); r = await anon('/api/products?cat=Clothing'); t('suspended seller hidden', !r.j.items.some(x => x.id === tee), r.j);
   await adm('/api/admin/sellers/' + encodeURIComponent('bob@northline.uk'), { body: { action: 'approve' } });

@@ -36,7 +36,7 @@ async function mail(to, subject, title, text, btn) {
 
 // ---------- storage ----------
 const DB_FILE = path.join(DATA_DIR, 'db.json');
-let db = { users: {}, sessions: {}, resets: {}, products: {}, orders: {}, payouts: [] };
+let db = { users: {}, sessions: {}, resets: {}, products: {}, orders: {}, payouts: [], feedback: [] };
 try { db = { ...db, ...JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) }; } catch (_) {}
 let saveT; const save = () => { clearTimeout(saveT); saveT = setTimeout(flush, 150); };
 const flush = () => { fs.writeFileSync(DB_FILE + '.tmp', JSON.stringify(db)); fs.renameSync(DB_FILE + '.tmp', DB_FILE); };
@@ -70,9 +70,13 @@ const pubSeller = s => s && ({ status: s.status, company: s.company, legalName: 
 const pubUser = u => ({ email: u.email, name: u.name, admin: isAdmin(u), seller: pubSeller(u.seller) });
 
 // ---------- products ----------
-const store = email => { const u = db.users[email]; return u && u.seller ? { name: u.seller.storeName, slug: u.seller.slug, company: u.seller.company.name, number: u.seller.company.number, since: u.seller.verifiedAt || 0, town: (u.seller.company.address.split(', ').slice(-3, -2)[0] || '') } : null; };
+// seller feedback (like eBay): buyers rate each shop after their parcel is sent
+const rating = email => { const f = (db.feedback || []).filter(x => x.seller === email); return f.length ? { stars: Math.round(f.reduce((a, x) => a + x.stars, 0) / f.length * 10) / 10, count: f.length } : null; };
+const store = email => { const u = db.users[email]; return u && u.seller ? { rating: rating(email), name: u.seller.storeName, slug: u.seller.slug, company: u.seller.company.name, number: u.seller.company.number, since: u.seller.verifiedAt || 0, town: (u.seller.company.address.split(', ').slice(-3, -2)[0] || '') } : null; };
 const live = p => p.status === 'active' && verified(db.users[p.seller]);
 const pubProduct = p => ({ id: p.id, title: p.title, description: p.description, price: p.price, qty: p.qty, category: p.category, condition: p.condition, brand: p.brand || '', images: p.images, sku: p.sku, store: store(p.seller), created: p.created, sold: p.sold || 0 });
+// people who watch an item hear when its price drops
+function priceDrop(req, x, was) { if (!(x.price < was) || !live(x)) return; for (const w of Object.values(db.users)) if ((w.watch || []).includes(x.id)) mail(w.email, `Price drop: ${x.title}`, 'An item you watch is cheaper', `"${x.title}" is now ${(x.price / 100).toFixed(2)} GBP (was ${(was / 100).toFixed(2)} GBP).`, ['See the item', base(req) + '/p/' + x.id]); }
 const card = p => ({ id: p.id, title: p.title, price: p.price, img: p.images[0] || '', condition: p.condition, store: (store(p.seller) || {}).name, slug: (store(p.seller) || {}).slug, qty: p.qty });
 const okImg = u => /^\/img\/[a-z0-9]+\.(jpg|png|webp)$/.test(u) || /^https:\/\/[^\s"'<>]{4,500}$/.test(u);
 function fixProduct(x, old = {}) {
@@ -204,9 +208,18 @@ async function api(req, res, p, q) {
     return send(res, 200, { total: list.length, page: pg, pages: Math.max(1, Math.ceil(list.length / per)), items: list.slice((pg - 1) * per, pg * per).map(card) }); }
   let m;
   if ((m = req.method === 'GET' && p.match(/^\/api\/products\/([a-f0-9]{10})$/))) { const x = db.products[m[1]]; if (!x || (!live(x) && !(u && x.seller === u.email))) throw E(404, 'This item is no longer for sale.');
-    const more = Object.values(db.products).filter(y => y.seller === x.seller && y.id !== x.id && live(y)).slice(0, 8).map(card); return send(res, 200, { product: pubProduct(x), more }); }
+    const more = Object.values(db.products).filter(y => y.seller === x.seller && y.id !== x.id && live(y)).slice(0, 8).map(card); return send(res, 200, { product: pubProduct(x), more, watching: !!(u && (u.watch || []).includes(x.id)), watchers: Object.values(db.users).filter(w => (w.watch || []).includes(x.id)).length }); }
   if ((m = req.method === 'GET' && p.match(/^\/api\/stores\/([a-z0-9-]{1,40})$/))) { const s = Object.values(db.users).find(x => verified(x) && x.seller.slug === m[1]); if (!s) throw E(404, 'Store not found');
     return send(res, 200, { store: { ...store(s.email), about: s.seller.about || '', products: Object.values(db.products).filter(x => x.seller === s.email && live(x)).length } }); }
+  if (M('GET', '/api/watch')) { need(); const ids = (u.watch || []).filter(i => db.products[i]); return send(res, 200, { items: ids.map(i => db.products[i]).filter(live).map(card) }); }
+  if (M('POST', '/api/watch')) { need(); const b = await json(req), id = clean(b.id, 12); if (!db.products[id]) throw E(404, 'Item not found'); u.watch = (u.watch || []).filter(x => x !== id); if (b.on !== false) u.watch.unshift(id); u.watch = u.watch.slice(0, 500); save(); return send(res, 200, { watching: u.watch.includes(id) }); }
+  if ((m = req.method === 'GET' && p.match(/^\/api\/stores\/([a-z0-9-]{1,40})\/feedback$/))) { const s = Object.values(db.users).find(x => verified(x) && x.seller.slug === m[1]); if (!s) throw E(404, 'Store not found');
+    return send(res, 200, { feedback: (db.feedback || []).filter(f => f.seller === s.email).sort((a, b) => b.at - a.at).slice(0, 100).map(f => ({ stars: f.stars, text: f.text, by: f.byName, at: f.at, item: f.item })) }); }
+  if ((m = req.method === 'POST' && p.match(/^\/api\/orders\/(TY[0-9A-F]{8})\/feedback$/))) { need(); const o = db.orders[m[1]]; if (!o || o.buyer !== u.email) throw E(404, 'Order not found'); const b = await json(req);
+    const e = Object.keys(o.groups).find(k => (store(k) || {}).slug === b.store); const g = e && o.groups[e]; if (!g) throw E(404, 'Shop not found in this order');
+    if (g.status !== 'dispatched') throw E(409, 'You can leave feedback once the shop has sent your parcel.'); const stars = Math.round(+b.stars); if (!(stars >= 1 && stars <= 5)) throw E(400, 'Pick 1 to 5 stars.');
+    db.feedback = (db.feedback || []).filter(f => !(f.order === o.id && f.seller === e)); db.feedback.push({ order: o.id, seller: e, buyer: u.email, byName: (u.name || 'Buyer').split(' ')[0], stars, text: clean(b.text, 500), item: (o.lines.find(l => l.seller === e) || {}).title || '', at: Date.now() }); g.feedback = stars; save();
+    return send(res, 200, { ok: true, rating: rating(e) }); }
   if (M('POST', '/api/basket')) { const b = await json(req), r = priceBasket(b.items); return send(res, 200, { lines: r.lines.map(l => ({ ...l, seller: undefined, store: store(l.seller).name, slug: store(l.seller).slug })), groups: Object.values(r.groups), probs: r.probs, items: r.items, shipping: r.shipping, total: r.total }); }
   if (M('POST', '/api/checkout')) { need(); if (!STRIPE) throw E(503, 'Payments are not switched on yet.'); if (limited('co' + u.email, 20, 36e5)) throw E(429, 'Too many tries. Wait a little.');
     const b = await json(req), r = priceBasket(b.items); if (!r.lines.length) throw E(400, 'Your basket is empty.');
@@ -219,7 +232,7 @@ async function api(req, res, p, q) {
     const s = await stripe('checkout/sessions', f); o.session = s.id; save(); return send(res, 200, { url: s.url, id }); }
   if (M('GET', '/api/orders')) { need(); return send(res, 200, { orders: Object.values(db.orders).filter(o => o.buyer === u.email && o.status !== 'pending' || (o.buyer === u.email && Date.now() - o.created < 864e5)).sort((a, b) => b.created - a.created).slice(0, 200).map(o => ({ id: o.id, status: o.status, total: o.total, created: o.created, n: o.lines.reduce((n, l) => n + l.qty, 0), img: (o.lines[0] || {}).img })) }); }
   if ((m = req.method === 'GET' && p.match(/^\/api\/orders\/(TY[0-9A-F]{8})$/))) { need(); let o = db.orders[m[1]]; if (!o || o.buyer !== u.email) throw E(404, 'Order not found'); o = await confirmOrder(o);
-    return send(res, 200, { order: { id: o.id, status: o.status, created: o.created, paidAt: o.paidAt, items: o.items, shipping: o.shipping, total: o.total, address: o.address || null, parcels: Object.entries(o.groups).map(([e, g]) => ({ store: g.store, slug: g.slug, items: g.items, shipping: g.shipping, status: g.status, tracking: g.tracking || '', carrier: g.carrier || '', dispatchedAt: g.dispatchedAt || 0, lines: o.lines.filter(l => l.seller === e).map(l => ({ pid: l.pid, title: l.title, qty: l.qty, price: l.price, img: l.img })) })) } }); }
+    return send(res, 200, { order: { id: o.id, status: o.status, created: o.created, paidAt: o.paidAt, items: o.items, shipping: o.shipping, total: o.total, address: o.address || null, parcels: Object.entries(o.groups).map(([e, g]) => ({ store: g.store, slug: g.slug, items: g.items, shipping: g.shipping, status: g.status, feedback: g.feedback || 0, tracking: g.tracking || '', carrier: g.carrier || '', dispatchedAt: g.dispatchedAt || 0, lines: o.lines.filter(l => l.seller === e).map(l => ({ pid: l.pid, title: l.title, qty: l.qty, price: l.price, img: l.img })) })) } }); }
 
   // becoming a seller
   if (M('GET', '/api/seller/search')) { need(); if (!CH.on()) throw E(503, 'Company checks are not switched on yet.'); if (limited('chs' + u.email, 60, 36e5)) throw E(429, 'Too many searches. Wait a little.'); return send(res, 200, { items: await CH.search(q.get('q') || '') }); }
@@ -248,9 +261,9 @@ async function api(req, res, p, q) {
   if (M('GET', '/api/seller/products')) { needSeller(); return send(res, 200, { items: Object.values(db.products).filter(x => x.seller === u.email).sort((a, b) => b.updated - a.updated).map(x => ({ ...pubProduct(x), status: x.status, store: undefined })) }); }
   if (M('POST', '/api/seller/products')) { needSeller(); const b = await json(req, 2e5), old = b.id ? db.products[b.id] : null; if (b.id && (!old || old.seller !== u.email)) throw E(404, 'Listing not found');
     const { o, errs } = fixProduct(b, old || {}); if (errs.length) throw E(400, errs[0][0].toUpperCase() + errs[0].slice(1) + '.');
-    if (Object.values(db.products).some(x => x.seller === u.email && x.sku === o.sku && x.id !== b.id)) throw E(409, `You already have a listing with SKU ${o.sku}. Use another SKU.`); const r = upsert(u, o, b.id); if (b.status === 'paused' || b.status === 'active') r.p.status = b.status; save(); return send(res, 200, { product: pubProduct(r.p) }); }
+    if (Object.values(db.products).some(x => x.seller === u.email && x.sku === o.sku && x.id !== b.id)) throw E(409, `You already have a listing with SKU ${o.sku}. Use another SKU.`); const was = old ? old.price : 0; const r = upsert(u, o, b.id); if (b.status === 'paused' || b.status === 'active') r.p.status = b.status; save(); if (old) priceDrop(req, r.p, was); return send(res, 200, { product: pubProduct(r.p) }); }
   if ((m = p.match(/^\/api\/seller\/products\/([a-f0-9]{10})$/)) && ['DELETE', 'POST'].includes(req.method)) { needSeller(); const x = db.products[m[1]]; if (!x || x.seller !== u.email) throw E(404, 'Listing not found');
-    if (req.method === 'DELETE') delete db.products[x.id]; else { const b = await json(req); if (b.status) x.status = b.status === 'paused' ? 'paused' : 'active'; if (b.qty != null) x.qty = Math.max(0, parseInt(b.qty, 10) || 0); if (b.price != null) { const pr = Math.round(+b.price * 100); if (pr >= 1) x.price = pr; } x.updated = Date.now(); } save(); return send(res, 200, { ok: true }); }
+    if (req.method === 'DELETE') delete db.products[x.id]; else { const b = await json(req); if (b.status) x.status = b.status === 'paused' ? 'paused' : 'active'; if (b.qty != null) x.qty = Math.max(0, parseInt(b.qty, 10) || 0); if (b.price != null) { const pr = Math.round(+b.price * 100), was = x.price; if (pr >= 1) x.price = pr; priceDrop(req, x, was); } x.updated = Date.now(); } save(); return send(res, 200, { ok: true }); }
   if (M('POST', '/api/seller/images')) { needSeller(); if (limited('img' + u.email, 400, 36e5)) throw E(429, 'Too many photos at once. Wait a little.'); const buf = await body(req, 6e6), k = V.kind(buf); if (!k || k === 'pdf') throw E(400, 'Photos must be JPG, PNG or WebP.');
     const f = crypto.randomBytes(9).toString('hex') + '.' + k; fs.writeFileSync(path.join(IMG, f), buf); return send(res, 200, { url: '/img/' + f }); }
   if (M('GET', '/api/seller/template.csv')) { res.writeHead(200, { 'Content-Type': MIME['.csv'], 'Content-Disposition': 'attachment; filename="tradeyard-products-template.csv"' }); return res.end('\uFEFF' + CSV.TEMPLATE); }

@@ -125,3 +125,5 @@ textarea{min-height:110px;resize:vertical}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(120px);visibility:hidden;background:var(--ink2);color:#fff;padding:12px 18px;border-radius:var(--r);transition:transform .25s;z-index:50;max-width:92vw;pointer-events:none}#toast.on{transform:translateX(-50%);visibility:visible}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 .help h2{margin-top:30px}.help p,.help li{max-width:70ch}
+.stars{color:#c98a00;font-weight:700;letter-spacing:.02em}.stars .dim{font-weight:400;letter-spacing:0}
+.pick{display:inline-flex;gap:2px}.pick button{background:none;border:0;font-size:1.4rem;line-height:1;color:#cfd3da;cursor:pointer;padding:2px}.pick button.on{color:#e0a100}

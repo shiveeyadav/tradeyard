@@ -22,7 +22,7 @@ function addToBag(id, qty) { const x = BAG.find(b => b.id === id); if (x) x.qty 
 
 function header() {
   const n = BAG.reduce((a, b) => a + b.qty, 0);
-  $('#acts').innerHTML = (ME ? `${ME.seller && ME.seller.status === 'verified' ? '<a href="/sell" data-nav class="sellbtn">Seller Hub</a>' : '<a href="/sell/start" data-nav class="sellbtn">Sell</a>'}<a href="/orders" data-nav><span class="lbl">Orders</span><span class="sr">Orders</span></a>${ME.admin ? '<a href="/admin" data-nav>Admin</a>' : ''}<button id="lo" type="button"><span class="lbl">Log out</span><span class="sr">Log out</span></button>`
+  $('#acts').innerHTML = (ME ? `${ME.seller && ME.seller.status === 'verified' ? '<a href="/sell" data-nav class="sellbtn">Seller Hub</a>' : '<a href="/sell/start" data-nav class="sellbtn">Sell</a>'}<a href="/watchlist" data-nav><span class="lbl">Watchlist</span><span class="sr">Watchlist</span></a><a href="/orders" data-nav><span class="lbl">Orders</span><span class="sr">Orders</span></a>${ME.admin ? '<a href="/admin" data-nav>Admin</a>' : ''}<button id="lo" type="button"><span class="lbl">Log out</span><span class="sr">Log out</span></button>`
     : '<a href="/sell/start" data-nav class="sellbtn">Sell</a><a href="/login" data-nav>Log in</a>') + `<a class="bag" href="/basket" data-nav aria-label="Basket, ${n} items"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 12H6.2z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="2"/></svg>${n ? `<i>${n}</i>` : ''}</a>`;
   if ($('#lo')) $('#lo').onclick = async () => { await api('logout', { body: {} }); ME = null; header(); go('/'); };
 }
@@ -59,6 +59,7 @@ async function search() {
   $('#res').innerHTML = r.items.length ? `<div class="pgrid">${r.items.map(pcard).join('')}</div>` + (r.pages > 1 ? `<nav class="pager" aria-label="Pages">${r.page > 1 ? `<a class="btn sm" href="${(() => { const n = new URLSearchParams(location.search); n.set('page', r.page - 1); return '/search?' + n; })()}" data-nav>Previous</a>` : ''}<span class="dim" style="padding:6px">Page ${r.page} of ${r.pages}</span>${r.page < r.pages ? `<a class="btn sm" href="${(() => { const n = new URLSearchParams(location.search); n.set('page', r.page + 1); return '/search?' + n; })()}" data-nav>Next</a>` : ''}</nav>` : '')
     : `<div class="empty">Nothing matches yet. Try fewer words or another category.</div>`;
 }
+const stars = r => r ? `<span class="stars" title="${r.stars} out of 5 from ${r.count} buyer${r.count === 1 ? '' : 's'}"><span aria-hidden="true">${'★'.repeat(Math.round(r.stars))}${'☆'.repeat(5 - Math.round(r.stars))}</span> ${r.stars} <span class="dim">(${r.count})</span></span>` : '<span class="dim">No ratings yet</span>';
 async function product(id) {
   let r; try { r = await api('products/' + id); } catch (e) { $('#view').innerHTML = `<div class="empty">${esc(e.message)} <a href="/search" data-nav>Keep shopping</a></div>`; return; }
   const p = r.product, s = p.store; title(p.title);
@@ -68,21 +69,24 @@ async function product(id) {
       <div class="shipline"><b>${money(META.ship)} shipping</b> for everything you buy from ${esc(s.name)} in one order.</div>
       ${p.qty ? `<div class="qty"><label for="q" style="margin:0">Quantity</label><input id="q" type="number" min="1" max="${p.qty}" value="1"><span class="dim">${p.qty > 20 ? 'More than 20' : p.qty} available</span></div>
       <div class="row"><button class="btn go" id="buy" type="button">Buy now</button><button class="btn" id="add" type="button">Add to basket</button></div>` : '<p class="bad-t"><b>Out of stock</b></p>'}
-      <div class="sellerbox"><div class="row between"><div><b><a href="/store/${esc(s.slug)}" data-nav>${esc(s.name)}</a></b><div class="ps"><span class="vtick" aria-hidden="true">✓</span>Verified UK business</div></div><a class="btn sm" href="/store/${esc(s.slug)}" data-nav>Visit shop</a></div>
+      <div class="row" style="margin-top:10px"><button class="btn sm" id="watch" type="button" aria-pressed="${r.watching}">${r.watching ? '♥ Watching' : '♡ Watch this item'}</button>${r.watchers > 1 ? `<span class="dim">${r.watchers} people are watching</span>` : ''}</div>
+      <div class="sellerbox"><div class="row between"><div><b><a href="/store/${esc(s.slug)}" data-nav>${esc(s.name)}</a></b><div class="ps"><span class="vtick" aria-hidden="true">✓</span>Verified UK business</div><div style="margin-top:4px">${stars(s.rating)}</div></div><a class="btn sm" href="/store/${esc(s.slug)}" data-nav>Visit shop</a></div>
         <div class="co" style="margin-top:8px">${esc(s.company)} · Company no. ${esc(s.number)}</div></div>
       <dl class="kv" style="margin-top:18px"><dt>Category</dt><dd>${esc(p.category)}</dd><dt>Condition</dt><dd style="text-transform:capitalize">${esc(p.condition)}</dd>${p.brand ? `<dt>Brand</dt><dd>${esc(p.brand)}</dd>` : ''}<dt>Item ref.</dt><dd>${esc(p.sku)}</dd></dl></div></div>
     ${p.description ? `<section class="sec"><h2>About this item</h2><div class="desc panel">${esc(p.description)}</div></section>` : ''}
     ${r.more.length ? `<section class="sec"><div class="sech"><h2>More from ${esc(s.name)}</h2><a href="/store/${esc(s.slug)}" data-nav>Visit shop</a></div><div class="pgrid">${r.more.map(pcard).join('')}</div><p class="dim">Same ${money(META.ship)} shipping when you add these to the same order.</p></section>` : ''}`;
   $$('.thumbs button').forEach(b => b.onclick = () => { $('#mimg').src = p.images[b.dataset.i]; $$('.thumbs button').forEach(x => x.classList.toggle('on', x === b)); });
   const qty = () => Math.max(1, Math.min(p.qty, parseInt($('#q').value, 10) || 1));
+  $('#watch').onclick = async () => { if (need()) return; const on = $('#watch').getAttribute('aria-pressed') !== 'true'; const j = await api('watch', { body: { id: p.id, on } }); $('#watch').setAttribute('aria-pressed', j.watching); $('#watch').textContent = j.watching ? '♥ Watching' : '♡ Watch this item'; toast(j.watching ? 'Added to your watchlist. We will e-mail you if the price drops.' : 'Removed from your watchlist'); };
   if ($('#add')) { $('#add').onclick = () => { addToBag(p.id, qty()); toast('Added to your basket'); }; $('#buy').onclick = () => { addToBag(p.id, qty()); go('/basket'); }; }
 }
 async function storePage(slug) {
   let r; try { r = await api('stores/' + slug); } catch (e) { $('#view').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
-  const s = r.store; title(s.name); const items = await api('products?store=' + encodeURIComponent(slug) + '&sort=new');
-  $('#view').innerHTML = `<section class="panel" style="display:flex;gap:20px;justify-content:space-between;flex-wrap:wrap;align-items:center"><div><h1 style="font-size:2rem;margin:0 0 6px">${esc(s.name)}</h1><div class="ps" style="font-size:.95rem"><span class="vtick" aria-hidden="true">✓</span>Verified UK business · ${esc(s.company)} · Company no. ${esc(s.number)}</div>${s.about ? `<p style="margin:12px 0 0;max-width:70ch">${esc(s.about)}</p>` : ''}</div>
+  const s = r.store; title(s.name); const [items, fb] = await Promise.all([api('products?store=' + encodeURIComponent(slug) + '&sort=new'), api('stores/' + slug + '/feedback')]);
+  $('#view').innerHTML = `<section class="panel" style="display:flex;gap:20px;justify-content:space-between;flex-wrap:wrap;align-items:center"><div><h1 style="font-size:2rem;margin:0 0 6px">${esc(s.name)}</h1><div class="ps" style="font-size:.95rem"><span class="vtick" aria-hidden="true">✓</span>Verified UK business · ${esc(s.company)} · Company no. ${esc(s.number)}</div><div style="margin-top:8px">${stars(s.rating)}</div>${s.about ? `<p style="margin:12px 0 0;max-width:70ch">${esc(s.about)}</p>` : ''}</div>
     <div class="shipline" style="margin:0"><b>${money(META.ship)} shipping</b> per order from this shop,<br>however many items you buy.</div></section>
-    <section class="sec"><h2>${items.total} item${items.total === 1 ? '' : 's'}</h2>${items.items.length ? `<div class="pgrid">${items.items.map(pcard).join('')}</div>` : '<div class="empty">No items for sale right now.</div>'}</section>`;
+    <section class="sec"><h2>${items.total} item${items.total === 1 ? '' : 's'}</h2>${items.items.length ? `<div class="pgrid">${items.items.map(pcard).join('')}</div>` : '<div class="empty">No items for sale right now.</div>'}</section>
+    ${fb.feedback.length ? `<section class="sec"><h2>What buyers say</h2>${fb.feedback.map(f => `<div class="panel" style="margin-bottom:10px"><div class="row between"><b class="stars">${'★'.repeat(f.stars)}${'☆'.repeat(5 - f.stars)}</b><span class="dim">${esc(f.by)}, ${new Date(f.at).toLocaleDateString('en-GB')}</span></div>${f.text ? `<p style="margin:6px 0 0">${esc(f.text)}</p>` : ''}<div class="dim" style="font-size:.85rem">${esc(f.item)}</div></div>`).join('')}</section>` : ''}`;
 }
 async function basket() {
   title('Basket');
@@ -101,6 +105,8 @@ async function basket() {
   $('#co').onclick = async () => { if (need()) return; $('#co').disabled = true; $('#co').textContent = 'Opening secure checkout…';
     try { const j = await api('checkout', { body: { items: BAG } }); location.href = j.url; } catch (e) { $('#coerr').textContent = e.message; $('#co').disabled = false; $('#co').textContent = 'Go to checkout'; if (e.status === 409) setTimeout(basket, 1200); } };
 }
+async function watchlist() { if (need()) return; title('Watchlist'); const r = await api('watch');
+  $('#view').innerHTML = `<h1>Your watchlist</h1>${r.items.length ? `<div class="pgrid">${r.items.map(pcard).join('')}</div><p class="dim">We e-mail you when the price of something you watch drops.</p>` : '<div class="empty">Nothing here yet. Tap ♡ Watch on any item to keep an eye on it.</div>'}`; }
 async function orders() {
   if (need()) return; title('Your orders'); const r = await api('orders');
   $('#view').innerHTML = `<h1>Your orders</h1>${r.orders.length ? `<div class="tblwrap"><table class="tbl"><thead><tr><th></th><th>Order</th><th>Date</th><th>Items</th><th>Total</th><th>Status</th></tr></thead><tbody>${r.orders.map(o => `<tr><td>${o.img ? `<img src="${esc(o.img)}" alt="">` : ''}</td><td><a href="/orders/${o.id}" data-nav>${o.id}</a></td><td>${new Date(o.created).toLocaleDateString('en-GB')}</td><td>${o.n}</td><td>${money(o.total)}</td><td>${pill(o.status)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No orders yet. <a href="/search" data-nav>Start shopping</a></div>'}`;
@@ -111,8 +117,10 @@ async function order(id) {
   const o = r.order; if (o.status === 'paid' && new URLSearchParams(location.search).get('paid')) { const ids = o.parcels.flatMap(p => p.lines.map(l => l.pid)); BAG = BAG.filter(b => !ids.includes(b.id)); saveBag(); }
   $('#view').innerHTML = `<div class="row between"><h1 style="margin:0">Order ${o.id}</h1>${pill(o.status)}</div>${o.status === 'paid' ? `<p class="lead">Thanks! Each shop sends its part of the order and e-mails you when it's on its way.</p>` : o.status === 'pending' ? '<p>We are waiting for the payment to go through. This page updates when you reload it.</p>' : ''}
     <div class="blay"><div>${o.parcels.map(g => `<section class="parcel"><div class="ph2"><b>From <a href="/store/${esc(g.slug)}" data-nav>${esc(g.store)}</a></b><span>${g.status === 'dispatched' ? `Sent ${new Date(g.dispatchedAt).toLocaleDateString('en-GB')}${g.tracking ? ` · ${esc(g.carrier || 'Tracking')}: <b>${esc(g.tracking)}</b>` : ''}` : g.status === 'paid' ? 'Being packed' : ''}</span></div>
-      ${g.lines.map(l => `<div class="line"><img src="${esc(l.img)}" alt=""><div><a href="/p/${l.pid}" data-nav>${esc(l.title)}</a><div class="dim">Qty ${l.qty}</div></div><b>${money(l.price * l.qty)}</b></div>`).join('')}<div class="ph2 dim" style="border:0;border-top:1px solid var(--line)"><span>Shipping</span><span>${money(g.shipping)}</span></div></section>`).join('')}</div>
+      ${g.lines.map(l => `<div class="line"><img src="${esc(l.img)}" alt=""><div><a href="/p/${l.pid}" data-nav>${esc(l.title)}</a><div class="dim">Qty ${l.qty}</div></div><b>${money(l.price * l.qty)}</b></div>`).join('')}<div class="ph2 dim" style="border:0;border-top:1px solid var(--line)"><span>Shipping</span><span>${money(g.shipping)}</span></div>${g.status === 'dispatched' ? `<form class="ph2 fbf" data-store="${esc(g.slug)}" style="border:0;border-top:1px solid var(--line);flex-wrap:wrap;gap:8px"><span>${g.feedback ? 'Your rating' : 'Rate this shop'}</span><span class="pick" role="radiogroup" aria-label="Stars">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-n="${n}" aria-label="${n} star${n > 1 ? 's' : ''}" class="${n <= g.feedback ? 'on' : ''}">★</button>`).join('')}</span><input name="text" placeholder="A few words (optional)" maxlength="500" style="flex:1;min-width:160px"><button class="btn sm">${g.feedback ? 'Update' : 'Send'}</button></form>` : ''}</section>`).join('')}</div>
     <aside class="panel sum"><h2>Summary</h2><div class="t"><span>Items</span><span>${money(o.items)}</span></div><div class="t"><span>Shipping</span><span>${money(o.shipping)}</span></div><div class="t tot"><span>Total</span><span>${money(o.total)}</span></div>${o.address ? `<h3 style="margin-top:16px">Delivery to</h3><p class="dim" style="margin:0">${esc(o.address.name)}<br>${esc(o.address.lines)}</p>` : ''}</aside></div>`;
+  $$('.fbf').forEach(f => { let n = $$('.pick .on', f).length; $$('.pick button', f).forEach(b => b.onclick = () => { n = +b.dataset.n; $$('.pick button', f).forEach(x => x.classList.toggle('on', +x.dataset.n <= n)); });
+    f.onsubmit = async ev => { ev.preventDefault(); if (!n) return toast('Pick 1 to 5 stars'); try { await api('orders/' + o.id + '/feedback', { body: { store: f.dataset.store, stars: n, text: f.text.value } }); toast('Thanks for your feedback'); } catch (e) { toast(e.message); } }; });
 }
 function loginPage(mode) {
   const next = new URLSearchParams(location.search).get('next') || '/'; title(mode === 'register' ? 'Create an account' : 'Log in');
@@ -137,7 +145,7 @@ function help() {
     <h2>Selling</h2><p>Run a UK registered company? <a href="/sell/start" data-nav>Start selling</a>. List items one by one, or upload hundreds at once from a spreadsheet.</p></div>`;
 }
 
-const ROUTES = [[/^\/$/, home], [/^\/search$/, search], [/^\/p\/([a-f0-9]{10})/, product], [/^\/store\/([a-z0-9-]+)/, storePage], [/^\/basket$/, basket], [/^\/orders$/, orders], [/^\/orders\/(TY[0-9A-F]{8})/, order],
+const ROUTES = [[/^\/$/, home], [/^\/search$/, search], [/^\/p\/([a-f0-9]{10})/, product], [/^\/store\/([a-z0-9-]+)/, storePage], [/^\/basket$/, basket], [/^\/orders$/, orders], [/^\/watchlist$/, watchlist], [/^\/orders\/(TY[0-9A-F]{8})/, order],
   [/^\/login$/, () => loginPage('login')], [/^\/register$/, () => loginPage('register')], [/^\/forgot$/, forgot], [/^\/reset$/, forgot], [/^\/help$/, help]];
 async function route() {
   const p = location.pathname; cats(); if (p !== '/search') $('#tq').value = '';
